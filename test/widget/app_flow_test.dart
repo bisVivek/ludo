@@ -19,6 +19,7 @@ import 'package:ludo_offline/ludo/presentation/screens/result_screen.dart';
 import 'package:ludo_offline/ludo/presentation/screens/setup_screen.dart';
 import 'package:ludo_offline/ludo/presentation/screens/splash_screen.dart';
 import 'package:ludo_offline/ludo/presentation/screens/stats_screen.dart';
+import 'package:ludo_offline/ludo/presentation/widgets/common.dart';
 import 'package:ludo_offline/ludo/presentation/widgets/ludo_board_view.dart';
 
 import '../helpers.dart';
@@ -415,7 +416,10 @@ void nameTests() {
     expect(tester.takeException(), isNull);
     expect(find.text('Alexandria'), findsOneWidget);
     expect(find.text('YOU'), findsOneWidget);
-    expect(find.byIcon(Icons.rocket_launch_rounded), findsOneWidget); // avatar 5
+    // Avatar 5 is the pirate; the other seats are computers (robots).
+    final faces = tester.widgetList<PlayerAvatar>(find.byType(PlayerAvatar)).map((a) => a.face).toList();
+    expect(faces.where((f) => f == AvatarFace.pirate), hasLength(1));
+    expect(faces.where((f) => f != AvatarFace.pirate), everyElement(AvatarFace.robot));
     expect(find.text('Your turn — tap the dice'), findsOneWidget);
     // The full name is laid out (scaled to fit), never cut to an ellipsis.
     final name = tester.widget<Text>(find.text('Alexandria'));

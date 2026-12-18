@@ -112,6 +112,11 @@ class _LudoBoardViewState extends State<LudoBoardView> with SingleTickerProvider
       }
     }
 
+    // The square the moving token is passing over or landing on. Tokens
+    // already standing there step aside, so a token of the same colour is
+    // not hidden under the mover and seem to vanish.
+    final moverPoint = moving == null ? null : points[moving];
+
     final placements = <_TokenPlacement>[];
     for (final entry in points.entries) {
       final ref = entry.key;
@@ -122,7 +127,10 @@ class _LudoBoardViewState extends State<LudoBoardView> with SingleTickerProvider
       if (progress == kYard) size = cell * 1.0;
       if (progress == kFinish) size = cell * 0.58;
       final group = groups[point];
-      if (group != null && group.length > 1) {
+      if (ref != moving && group != null && point == moverPoint) {
+        size = cell * 0.66;
+        offset = _makeRoomOffset(group.indexOf(ref), group.length) * cell;
+      } else if (group != null && group.length > 1) {
         size = cell * 0.66;
         offset = _stackOffset(group.indexOf(ref), group.length) * cell;
       }
@@ -138,6 +146,13 @@ class _LudoBoardViewState extends State<LudoBoardView> with SingleTickerProvider
       return byRank != 0 ? byRank : a.centre.dy.compareTo(b.centre.dy);
     });
     return placements;
+  }
+
+  /// Where tokens on the mover's square move to: far enough out that they
+  /// peek past the full-size mover drawn on top of them.
+  static Offset _makeRoomOffset(int index, int count) {
+    if (count == 1) return const Offset(-0.34, -0.12);
+    return _stackOffset(index, count) * 1.7;
   }
 
   static Offset _stackOffset(int index, int count) {

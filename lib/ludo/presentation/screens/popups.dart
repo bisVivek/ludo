@@ -434,7 +434,7 @@ class _ProfilePopupState extends State<_ProfilePopup> {
     if (_name != null) return;
     final s = AppScope.of(context).settings.settings;
     _name = TextEditingController(text: s.playerName);
-    _icon = s.avatarIcon % kAvatarIcons.length;
+    _icon = s.avatarIcon % kAvatarCount;
     _color = s.avatarColor % kAvatarColors.length;
   }
 
@@ -471,7 +471,7 @@ class _ProfilePopupState extends State<_ProfilePopup> {
           message: 'Random avatar',
           child: Pressable(
             onTap: () => setState(() {
-              _icon = _random.nextInt(kAvatarIcons.length);
+              _icon = _random.nextInt(kAvatarCount);
               _color = _random.nextInt(kAvatarColors.length);
             }),
             child: Container(
@@ -550,22 +550,23 @@ class _ProfilePopupState extends State<_ProfilePopup> {
               mainAxisSpacing: 8,
               crossAxisSpacing: 8,
               children: [
-                for (var i = 0; i < kAvatarIcons.length; i++)
+                for (var i = 0; i < kAvatarCount; i++)
                   Pressable(
                     onTap: () => setState(() => _icon = i),
                     child: Semantics(
                       label: 'Avatar ${i + 1}${i == _icon ? ', selected' : ''}',
+                      excludeSemantics: true,
                       child: AnimatedContainer(
                         duration: const Duration(milliseconds: 150),
+                        padding: const EdgeInsets.all(3),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFA9AEFF),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: i == _icon ? AppColors.gold : Colors.white,
-                            width: i == _icon ? 4 : 2,
-                          ),
+                          color: i == _icon ? AppColors.gold : Colors.white,
+                          borderRadius: BorderRadius.circular(16),
                         ),
-                        child: Icon(kAvatarIcons[i], color: kAvatarColors[_color], size: 40),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(13),
+                          child: CustomPaint(painter: AvatarFacePainter(AvatarFace.at(i), kAvatarColors[_color])),
+                        ),
                       ),
                     ),
                   ),

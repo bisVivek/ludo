@@ -5,7 +5,10 @@ import 'package:flutter/material.dart';
 import '../../../app_scope.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../domain/models/player_color.dart';
+import 'avatar_faces.dart';
 import 'ludo_colors.dart';
+
+export 'avatar_faces.dart';
 
 // =============================================================================
 // Background
@@ -843,17 +846,8 @@ class _StarPainter extends CustomPainter {
   bool shouldRepaint(_StarPainter old) => old.filled != filled;
 }
 
-const List<IconData> kAvatarIcons = [
-  Icons.face_rounded,
-  Icons.face_3_rounded,
-  Icons.face_6_rounded,
-  Icons.sentiment_very_satisfied_rounded,
-  Icons.pets_rounded,
-  Icons.rocket_launch_rounded,
-  Icons.sports_esports_rounded,
-  Icons.emoji_events_rounded,
-  Icons.local_fire_department_rounded,
-];
+/// Number of avatar characters to pick from (see [AvatarFace]).
+int get kAvatarCount => AvatarFace.values.length;
 
 const List<Color> kAvatarColors = [
   Color(0xFFFF9F43),
@@ -866,55 +860,89 @@ const List<Color> kAvatarColors = [
   Color(0xFF222F3E),
 ];
 
-/// Square avatar with a white frame, like a profile picture.
+/// Round cartoon-character avatar in a white frame with a coloured ring and a
+/// glossy shine, like a game profile picture.
 class PlayerAvatar extends StatelessWidget {
-  const PlayerAvatar({super.key, required this.icon, required this.color, this.size = 56, this.badge});
+  const PlayerAvatar({super.key, required this.face, required this.color, this.size = 56, this.badge, this.ring});
 
-  final IconData icon;
+  final AvatarFace face;
+
+  /// Background behind the character.
   final Color color;
   final double size;
   final Widget? badge;
 
+  /// Colour of the ring inside the white frame; defaults to a darker [color].
+  final Color? ring;
+
   factory PlayerAvatar.profile({required int iconIndex, required int colorIndex, double size = 56, Widget? badge}) =>
       PlayerAvatar(
-        icon: kAvatarIcons[iconIndex % kAvatarIcons.length],
+        face: AvatarFace.at(iconIndex),
         color: kAvatarColors[colorIndex % kAvatarColors.length],
         size: size,
         badge: badge,
       );
 
-  factory PlayerAvatar.seat({required PlayerColor seat, required bool computer, double size = 56}) =>
-      PlayerAvatar(icon: computer ? Icons.smart_toy_rounded : Icons.person_rounded, color: seat.base, size: size);
+  /// Default avatar for a seat with no profile: a robot for the computer,
+  /// otherwise a different character per colour so players tell seats apart.
+  factory PlayerAvatar.seat({required PlayerColor seat, required bool computer, double size = 56}) => PlayerAvatar(
+    face: computer
+        ? AvatarFace.robot
+        : const [AvatarFace.boy, AvatarFace.girl, AvatarFace.cool, AvatarFace.pirate][seat.index],
+    color: seat.base,
+    ring: seat.dark,
+    size: size,
+  );
 
   @override
   Widget build(BuildContext context) {
     final frame = Container(
       width: size,
       height: size,
-      padding: EdgeInsets.all(size * 0.06),
+      padding: EdgeInsets.all(size * 0.05),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(size * 0.24),
+        shape: BoxShape.circle,
         boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.25), blurRadius: 6, offset: const Offset(0, 3))],
       ),
       child: Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(size * 0.18),
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color.lerp(color, Colors.white, 0.35)!, color],
+        padding: EdgeInsets.all(size * 0.035),
+        decoration: BoxDecoration(shape: BoxShape.circle, color: ring ?? Color.lerp(color, Colors.black, 0.25)),
+        child: ClipOval(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              CustomPaint(painter: AvatarFacePainter(face, color)),
+              // Glossy shine across the top.
+              Align(
+                alignment: const Alignment(-0.25, -0.78),
+                child: FractionallySizedBox(
+                  widthFactor: 0.6,
+                  heightFactor: 0.2,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(size),
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Colors.white.withValues(alpha: 0.5), Colors.white.withValues(alpha: 0)],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
-        child: Icon(icon, color: Colors.white, size: size * 0.6),
       ),
     );
-    if (badge == null) return frame;
+    final avatar = Semantics(label: face.label, image: true, child: frame);
+    if (badge == null) return avatar;
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        frame,
-        Positioned(right: -size * 0.12, bottom: -size * 0.1, child: badge!),
+        avatar,
+        Positioned(right: -size * 0.08, bottom: -size * 0.06, child: badge!),
       ],
     );
   }

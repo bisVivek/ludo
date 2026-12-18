@@ -304,6 +304,23 @@ void main() {
       );
       final res = rollAndMove(s, 3, 1);
       expect(res.state.playerOf(r).tokens, [10, 10, Y, Y]);
+      expect(res.move.isCapture, isFalse);
+      expect(res.state.playerOf(r).captures, 0);
+    });
+
+    test('a token passes over its own tokens, even an own pair under blockade rules', () {
+      final s = buildState(
+        tokens: {
+          r: [10, 10, 7, Y],
+          y: [Y, Y, Y, Y],
+        },
+        rules: LudoRules.classic.copyWith(blockades: true),
+      );
+      final moves = LudoEngine.legalMoves(s, 5);
+      expect(moves.map((m) => m.token.index), containsAll([0, 1, 2]));
+      final res = rollAndMove(s, 5, 2);
+      expect(res.state.playerOf(r).tokens, [10, 10, 12, Y]);
+      expect(res.move.isCapture, isFalse);
     });
 
     test('tokens in the home column cannot be captured', () {
