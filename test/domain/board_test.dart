@@ -65,6 +65,18 @@ void main() {
       }
       expect(all.length, 16);
     });
+
+    test('view turns bring each colour\'s yard to the bottom-right', () {
+      for (final color in PlayerColor.values) {
+        final turns = BoardLayout.viewTurnsFor(color);
+        expect(turns, inInclusiveRange(0, 3));
+        // Yard spot (2, 2) is in the top-left 6×6 corner before turning.
+        final spot = BoardLayout.yardSpot(color, 0).rotate(turns);
+        expect(spot.x, greaterThan(9), reason: color.name);
+        expect(spot.y, greaterThan(9), reason: color.name);
+      }
+      expect(BoardLayout.viewTurnsFor(PlayerColor.yellow), 0);
+    });
   });
 
   group('BoardGeometry', () {

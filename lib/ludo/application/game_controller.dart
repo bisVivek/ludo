@@ -442,6 +442,9 @@ class GameController extends ChangeNotifier {
     _emit(GameEventKind.finished, '${winner.name} wins!', winner.color);
     try {
       await _stats.recordGame(_state);
+      // Let any autosave from an earlier move land first, or it could
+      // re-create a "continue" save of a game that has already ended.
+      await _pendingSave;
       await _games.clear();
     } catch (e) {
       debugPrint('Could not record finished game: $e');

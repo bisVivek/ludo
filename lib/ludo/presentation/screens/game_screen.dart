@@ -7,6 +7,7 @@ import '../../../app_scope.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../application/game_controller.dart';
 import '../../application/game_factory.dart';
+import '../../domain/board/board_layout.dart';
 import '../../domain/models/game_state.dart';
 import '../../domain/models/player_color.dart';
 import '../widgets/common.dart';
@@ -44,6 +45,17 @@ class GameScreen extends StatefulWidget {
         if (!s.players[i].isComputer) i,
     ];
     return humans.length == 1 ? humans.single : null;
+  }
+
+  /// The colour drawn in the bottom-right corner: the owner's colour, else
+  /// the first human seat (seat 1 in Pass & Play), else the first seat.
+  static PlayerColor viewerColor(GameState s) {
+    final owner = ownerIndex(s);
+    if (owner != null) return s.players[owner].color;
+    for (final p in s.players) {
+      if (!p.isComputer) return p.color;
+    }
+    return s.players.first.color;
   }
 
   /// Shows the current profile name on the owner's seat, so a rename in the
@@ -180,6 +192,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver, Si
                 final available = h - topBar - status - panel * 2 - gap * 5;
                 final board = max(200.0, min(w - 20, available)).toDouble();
                 final rowWidth = max(board, min(w - 20, 520.0)).toDouble();
+                final turns = BoardLayout.viewTurnsFor(GameScreen.viewerColor(c.state));
                 return Stack(
                   children: [
                     Column(
@@ -192,14 +205,15 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver, Si
                           ),
                         ),
                         const Spacer(),
-                        _PanelRow(controller: c, width: rowWidth, height: panel, top: true),
+                        _PanelRow(controller: c, width: rowWidth, height: panel, top: true, quarterTurns: turns),
                         const SizedBox(height: gap),
                         AnimatedBuilder(
                           animation: _tilt,
-                          builder: (_, _) => LudoBoardView(controller: c, size: board, tilt: _tilt.value),
+                          builder: (_, _) =>
+                              LudoBoardView(controller: c, size: board, tilt: _tilt.value, quarterTurns: turns),
                         ),
                         const SizedBox(height: gap),
-                        _PanelRow(controller: c, width: rowWidth, height: panel, top: false),
+                        _PanelRow(controller: c, width: rowWidth, height: panel, top: false, quarterTurns: turns),
                         const Spacer(),
                         SizedBox(
                           height: status,
@@ -377,16 +391,27 @@ class _ElapsedClockState extends State<_ElapsedClock> {
 }
 
 class _PanelRow extends StatelessWidget {
-  const _PanelRow({required this.controller, required this.width, required this.height, required this.top});
+  const _PanelRow({
+    required this.controller,
+    required this.width,
+    required this.height,
+    required this.top,
+    required this.quarterTurns,
+  });
   final GameController controller;
   final double width;
   final double height;
   final bool top;
+  final int quarterTurns;
+
+  /// The colour whose yard is drawn in screen corner [corner] (clockwise from
+  /// top-left: 0 TL, 1 TR, 2 BR, 3 BL) once the board is turned.
+  PlayerColor _colorAt(int corner) => PlayerColor.values[(corner - quarterTurns) % 4];
 
   @override
   Widget build(BuildContext context) {
-    final left = top ? PlayerColor.red : PlayerColor.blue;
-    final right = top ? PlayerColor.green : PlayerColor.yellow;
+    final left = _colorAt(top ? 0 : 3);
+    final right = _colorAt(top ? 1 : 2);
     final settings = AppScope.of(context).settings.settings;
     return SizedBox(
       width: width,

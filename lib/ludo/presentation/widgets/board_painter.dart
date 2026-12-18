@@ -12,9 +12,13 @@ import 'ludo_colors.dart';
 /// domain's [BoardLayout]. Wrapped in a RepaintBoundary by the board view so
 /// it is rasterised once and never repainted during play.
 class BoardPainter extends CustomPainter {
-  const BoardPainter({required this.rules, required this.activeColors});
+  const BoardPainter({required this.rules, required this.activeColors, this.quarterTurns = 0});
 
   final LudoRules rules;
+
+  /// Clockwise quarter turns of the whole drawing, so the viewer's colour
+  /// sits bottom-right. Must match the turns used to place the tokens.
+  final int quarterTurns;
 
   /// Colours in the game; unused yards are drawn muted.
   final Set<PlayerColor> activeColors;
@@ -27,6 +31,9 @@ class BoardPainter extends CustomPainter {
 
     canvas.save();
     canvas.clipRRect(RRect.fromRectAndRadius(board, radius));
+    canvas.translate(size.width / 2, size.height / 2);
+    canvas.rotate(quarterTurns * pi / 2);
+    canvas.translate(-size.width / 2, -size.height / 2);
     canvas.drawRect(board, Paint()..color = AppColors.boardBase);
 
     for (final color in PlayerColor.values) {
@@ -189,6 +196,7 @@ class BoardPainter extends CustomPainter {
   @override
   bool shouldRepaint(BoardPainter old) =>
       old.rules != rules ||
+      old.quarterTurns != quarterTurns ||
       old.activeColors.length != activeColors.length ||
       !old.activeColors.containsAll(activeColors);
 }

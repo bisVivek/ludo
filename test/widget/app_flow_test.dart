@@ -94,6 +94,9 @@ GameState humanWin() => rollAndMove(
 ).state;
 
 void main() {
+  // A tap that lands on some other widget means a button can't be pressed
+  // there on a real phone, so treat it as a failure, not a warning.
+  WidgetController.hitTestWarningShouldBeFatal = true;
   nameTests();
   testWidgets('splash → hub → customize → game → save & exit → continue', (tester) async {
     await setSize(tester, const Size(412, 915));
@@ -307,12 +310,16 @@ void main() {
       await tester.tap(find.bySemanticsLabel('Roll dice'));
       await tester.pump(const Duration(seconds: 1));
       expect(find.text('Tap a glowing token to move 3'), findsOneWidget);
+      LudoBoardView board() => tester.widget<LudoBoardView>(find.byType(LudoBoardView));
 
-      // Red progress 20 = track index 20 = grid cell (12, 6). In 3D the
-      // square is projected through the same matrix the board paints with.
+      // Red progress 20 = track index 20 = grid cell (12, 6). The human is
+      // red, so the board is turned half way round to put red bottom-right,
+      // which moves that square to (2, 8). In 3D the square is projected
+      // through the same matrix the board paints with.
       final rect = tester.getRect(find.byType(LudoBoardView));
       final cell = rect.width / 15;
-      final square = Offset(12.5 * cell, 6.5 * cell);
+      expect(board().quarterTurns, 2);
+      final square = Offset(2.5 * cell, 8.5 * cell);
       final target = is3d ? MatrixUtils.transformPoint(LudoBoardView.boardMatrix(rect.width, 1), square) : square;
       await tester.tapAt(rect.topLeft + target);
       await frames(tester, 3000);

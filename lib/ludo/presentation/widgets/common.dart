@@ -523,27 +523,34 @@ class GamePopup extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Container(
-              padding: EdgeInsets.fromLTRB(52, 14 + badgeSpace, 52, 14),
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [AppColors.purpleLight, AppColors.purple],
+            // The close button sits inside the header's bounds: a child placed
+            // outside its parent Stack is drawn but never receives taps.
+            Stack(
+              fit: StackFit.passthrough,
+              children: [
+                Container(
+                  padding: EdgeInsets.fromLTRB(52, 14 + badgeSpace, 52, 14),
+                  alignment: Alignment.center,
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [AppColors.purpleLight, AppColors.purple],
+                    ),
+                  ),
+                  child: OutlinedText(title, size: 26, stroke: AppColors.purpleEdge),
                 ),
-              ),
-              child: Stack(
-                clipBehavior: Clip.none,
-                alignment: Alignment.center,
-                children: [
-                  OutlinedText(title, size: 26, stroke: AppColors.purpleEdge),
-                  if (onClose != null)
-                    Positioned(
-                      right: -40,
+                if (onClose != null)
+                  Positioned(
+                    right: 4,
+                    top: badgeSpace,
+                    bottom: 0,
+                    width: 44,
+                    child: Tooltip(
+                      message: 'Close',
                       child: Pressable(
                         onTap: onClose,
-                        child: Tooltip(
-                          message: 'Close',
+                        child: SizedBox.expand(
                           child: Icon(
                             Icons.close_rounded,
                             color: Colors.white.withValues(alpha: 0.9),
@@ -553,8 +560,8 @@ class GamePopup extends StatelessWidget {
                         ),
                       ),
                     ),
-                ],
-              ),
+                  ),
+              ],
             ),
             // Dashed divider like a ticket edge.
             const _DashedDivider(),

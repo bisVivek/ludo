@@ -85,6 +85,10 @@ class BoardLayout {
     return trackCell(BoardGeometry.trackIndex(color, progress)!);
   }
 
+  /// Clockwise quarter turns that bring [color]'s yard to the bottom-right
+  /// corner, where the person holding the phone sits.
+  static int viewTurnsFor(PlayerColor color) => (PlayerColor.yellow.index - color.index) % 4;
+
   /// The arrow square where [color] turns off the track into its home column.
   static int homeEntryTrackIndex(PlayerColor color) => BoardGeometry.trackIndex(color, kLastTrackProgress)!;
 }

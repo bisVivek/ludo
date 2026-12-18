@@ -18,11 +18,16 @@ import 'token_view.dart';
 /// pawns. Taps are resolved in screen space to the nearest movable token, so
 /// pieces stay easy to hit in both views and on small phones.
 class LudoBoardView extends StatefulWidget {
-  const LudoBoardView({super.key, required this.controller, required this.size, this.tilt = 0});
+  const LudoBoardView({super.key, required this.controller, required this.size, this.tilt = 0, this.quarterTurns = 0});
 
   final GameController controller;
   final double size;
   final double tilt;
+
+  /// Clockwise quarter turns of the whole board (see
+  /// [BoardLayout.viewTurnsFor]). Tokens are placed in the turned board but
+  /// stay upright.
+  final int quarterTurns;
 
   /// Maximum lean of the board in 3D, in radians.
   static const double maxTilt = 0.62;
@@ -98,7 +103,7 @@ class _LudoBoardViewState extends State<LudoBoardView> with SingleTickerProvider
       for (var i = 0; i < kTokensPerPlayer; i++) {
         final ref = TokenRef(p.color, i);
         final progress = _c.displayProgress(ref);
-        final point = BoardLayout.tokenPosition(p.color, i, progress);
+        final point = BoardLayout.tokenPosition(p.color, i, progress).rotate(widget.quarterTurns);
         points[ref] = point;
         final onPath = progress != kYard && progress != kFinish;
         if (onPath && ref != moving && !_c.isReturning(ref)) {
@@ -209,7 +214,7 @@ class _LudoBoardViewState extends State<LudoBoardView> with SingleTickerProvider
         RepaintBoundary(
           child: CustomPaint(
             size: Size.square(size),
-            painter: BoardPainter(rules: _c.state.rules, activeColors: colors),
+            painter: BoardPainter(rules: _c.state.rules, activeColors: colors, quarterTurns: widget.quarterTurns),
           ),
         ),
         ListenableBuilder(
