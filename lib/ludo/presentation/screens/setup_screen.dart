@@ -2,21 +2,25 @@ import 'package:flutter/material.dart';
 
 import '../../../app_scope.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../application/game_factory.dart';
 import '../../domain/models/game_state.dart';
 import '../../domain/models/ludo_rules.dart';
 import '../../domain/models/player.dart';
 import '../../domain/models/player_color.dart';
 import '../widgets/common.dart';
 import '../widgets/ludo_colors.dart';
-import 'game_screen.dart';
+import 'popups.dart';
 
 class SetupScreen extends StatefulWidget {
-  const SetupScreen({super.key, required this.mode});
+  const SetupScreen({super.key, required this.mode, this.players});
 
   final GameMode mode;
 
-  static Route<void> route(GameMode mode) => MaterialPageRoute(builder: (_) => SetupScreen(mode: mode));
+  /// Initial number of seats; defaults to 4 against the computer, 2 otherwise.
+  final int? players;
+
+  static Route<void> route(GameMode mode, {int? players}) => MaterialPageRoute(
+    builder: (_) => SetupScreen(mode: mode, players: players),
+  );
 
   @override
   State<SetupScreen> createState() => _SetupScreenState();
@@ -43,13 +47,14 @@ class _SetupScreenState extends State<SetupScreen> {
   int _count = 2;
   final List<_Seat> _seats = [];
   bool _initialised = false;
+  bool _starting = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_initialised) return;
     _initialised = true;
-    _count = _mode == GameMode.vsComputer ? 4 : 2;
+    _count = (widget.players ?? (_mode == GameMode.vsComputer ? 4 : 2)).clamp(2, 4);
     _resetSeats();
   }
 
@@ -145,53 +150,37 @@ class _SetupScreenState extends State<SetupScreen> {
   }
 
   Future<void> _start() async {
-    final services = AppScope.of(context);
-    final navigator = Navigator.of(context);
-    if (services.games.hasSave) {
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-          title: Text('Start a new game?', style: AppText.title(22)),
-          content: const Text(
-            'This replaces your unfinished saved game.',
-            style: TextStyle(color: AppColors.textSecondary),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Start')),
-          ],
-        ),
-      );
-      if (ok != true) return;
-    }
+    if (_starting) return;
+    _starting = true;
+    try {
+      final services = AppScope.of(context);
+      final setups = <PlayerSetup>[];
+      for (var i = 0; i < _seats.length; i++) {
+        final s = _seats[i];
+        var name = s.name.text.trim();
+        if (name.isEmpty) name = s.kind == PlayerKind.computer ? '${s.color.label} Bot' : 'Player ${i + 1}';
+        if (name.length > 14) name = name.substring(0, 14);
+        setups.add(PlayerSetup(color: s.color, name: name, kind: s.kind, difficulty: s.difficulty));
+      }
 
-    final setups = <PlayerSetup>[];
-    for (var i = 0; i < _seats.length; i++) {
-      final s = _seats[i];
-      var name = s.name.text.trim();
-      if (name.isEmpty) name = s.kind == PlayerKind.computer ? '${s.color.label} Bot' : 'Player ${i + 1}';
-      if (name.length > 14) name = name.substring(0, 14);
-      setups.add(PlayerSetup(color: s.color, name: name, kind: s.kind, difficulty: s.difficulty));
+      // Remember the main player's name for next time.
+      final first = setups.first;
+      final settings = services.settings.settings;
+      if (_mode == GameMode.vsComputer && first.kind == PlayerKind.human && first.name != settings.playerName) {
+        await services.settings.update(settings.copyWith(playerName: first.name));
+      }
+      if (!mounted) return;
+      await launchGame(context, setups, _mode, replace: true);
+    } finally {
+      _starting = false;
     }
-
-    // Remember the main player's name for next time.
-    final first = setups.first;
-    final settings = services.settings.settings;
-    if (_mode == GameMode.vsComputer && first.kind == PlayerKind.human && first.name != settings.playerName) {
-      await services.settings.update(settings.copyWith(playerName: first.name));
-    }
-
-    final state = GameFactory.create(players: setups, mode: _mode, rules: settings.rules);
-    await services.games.save(state);
-    navigator.pushReplacement(GameScreen.route(state));
   }
 
   @override
   Widget build(BuildContext context) {
     final rules = AppScope.of(context).settings.settings.rules;
     return Scaffold(
-      body: GameBackground(
+      body: SkyBackground(
         child: SafeArea(
           child: Column(
             children: [
@@ -203,26 +192,49 @@ class _SetupScreenState extends State<SetupScreen> {
                     child: ListView(
                       padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
                       children: [
-                        _Segmented<GameMode>(
-                          values: GameMode.values,
-                          selected: _mode,
-                          label: (m) => m.label,
-                          icon: (m) => m == GameMode.vsComputer ? Icons.smart_toy_rounded : Icons.groups_rounded,
-                          onChanged: _setMode,
+                        GameCard(
+                          padding: const EdgeInsets.all(10),
+                          child: Column(
+                            children: [
+                              Row(
+                                children: [
+                                  for (final m in GameMode.values) ...[
+                                    if (m != GameMode.values.first) const SizedBox(width: 8),
+                                    Expanded(
+                                      child: ChoiceChipButton(
+                                        label: m.label,
+                                        selected: m == _mode,
+                                        onTap: () => _setMode(m),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  for (final n in const [2, 3, 4]) ...[
+                                    if (n != 2) const SizedBox(width: 8),
+                                    Expanded(
+                                      child: ChoiceChipButton(
+                                        label: '$n Players',
+                                        selected: n == _count,
+                                        onTap: () => _setCount(n),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
-                        const SizedBox(height: 18),
-                        const SectionLabel('Players'),
-                        _Segmented<int>(
-                          values: const [2, 3, 4],
-                          selected: _count,
-                          label: (n) => '$n Players',
-                          onChanged: _setCount,
-                        ),
-                        const SizedBox(height: 18),
+                        const SizedBox(height: 12),
+                        const SectionLabel('Seats'),
                         for (var i = 0; i < _seats.length; i++) ...[
                           _SeatCard(
                             key: ObjectKey(_seats[i]),
                             index: i,
+                            isOwner: _mode == GameMode.vsComputer && i == 0 && _seats[i].kind == PlayerKind.human,
                             seat: _seats[i],
                             onColor: (c) => _pickColor(i, c),
                             onKind: (k) => _setKind(i, k),
@@ -259,6 +271,7 @@ class _SeatCard extends StatelessWidget {
     required this.onColor,
     required this.onKind,
     required this.onDifficulty,
+    this.isOwner = false,
   });
 
   final int index;
@@ -267,75 +280,49 @@ class _SeatCard extends StatelessWidget {
   final ValueChanged<PlayerKind> onKind;
   final ValueChanged<AiDifficulty> onDifficulty;
 
+  /// The device owner's seat shows their profile avatar.
+  final bool isOwner;
+
   @override
   Widget build(BuildContext context) {
     final isCpu = seat.kind == PlayerKind.computer;
     return GameCard(
-      borderColor: seat.color.base.withValues(alpha: 0.8),
-      padding: const EdgeInsets.all(14),
+      borderColor: seat.color.light,
+      padding: const EdgeInsets.all(12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: LinearGradient(colors: [seat.color.light, seat.color.dark]),
-                ),
-                child: Icon(isCpu ? Icons.smart_toy_rounded : Icons.person_rounded, color: Colors.white, size: 20),
-              ),
+              if (isOwner)
+                Builder(
+                  builder: (context) {
+                    final s = AppScope.of(context).settings.settings;
+                    return PlayerAvatar.profile(iconIndex: s.avatarIcon, colorIndex: s.avatarColor, size: 42);
+                  },
+                )
+              else
+                PlayerAvatar.seat(seat: seat.color, computer: isCpu, size: 42),
               const SizedBox(width: 10),
               Expanded(
                 child: TextField(
                   controller: seat.name,
                   maxLength: 14,
                   textCapitalization: TextCapitalization.words,
+                  style: AppText.body(15),
                   decoration: InputDecoration(counterText: '', hintText: 'Seat ${index + 1} name'),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               _KindToggle(kind: seat.kind, onChanged: onKind),
             ],
           ),
           const SizedBox(height: 12),
           Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
-              const Flexible(
-                child: Text(
-                  'Colour',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
-                ),
-              ),
-              const SizedBox(width: 12),
               for (final c in PlayerColor.values)
-                Padding(
-                  padding: const EdgeInsets.only(right: 10),
-                  child: Pressable(
-                    onTap: () => onColor(c),
-                    child: Semantics(
-                      label: '${c.label}${c == seat.color ? ', selected' : ''}',
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 180),
-                        width: 30,
-                        height: 30,
-                        decoration: BoxDecoration(
-                          color: c.base,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: c == seat.color ? Colors.white : Colors.transparent, width: 3),
-                          boxShadow: c == seat.color
-                              ? [BoxShadow(color: c.base.withValues(alpha: 0.7), blurRadius: 10)]
-                              : const [],
-                        ),
-                        child: c == seat.color ? const Icon(Icons.check_rounded, size: 16, color: Colors.white) : null,
-                      ),
-                    ),
-                  ),
-                ),
+                ColorDot(color: c, selected: c == seat.color, size: 32, onTap: () => onColor(c)),
             ],
           ),
           AnimatedSize(
@@ -345,17 +332,16 @@ class _SeatCard extends StatelessWidget {
                     padding: const EdgeInsets.only(top: 12),
                     child: Row(
                       children: [
-                        const Text('Skill', style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
-                        const SizedBox(width: 22),
-                        Expanded(
-                          child: _Segmented<AiDifficulty>(
-                            values: AiDifficulty.values,
-                            selected: seat.difficulty,
-                            label: (d) => d.label,
-                            onChanged: onDifficulty,
-                            compact: true,
+                        for (final d in AiDifficulty.values) ...[
+                          if (d != AiDifficulty.values.first) const SizedBox(width: 8),
+                          Expanded(
+                            child: ChoiceChipButton(
+                              label: d.label,
+                              selected: d == seat.difficulty,
+                              onTap: () => onDifficulty(d),
+                            ),
                           ),
-                        ),
+                        ],
                       ],
                     ),
                   )
@@ -380,14 +366,17 @@ class _KindToggle extends StatelessWidget {
         message: tip,
         child: Pressable(
           onTap: () => onChanged(k),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            decoration: BoxDecoration(
-              color: selected ? AppColors.gold : Colors.transparent,
-              borderRadius: BorderRadius.circular(12),
+          child: Semantics(
+            selected: selected,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+              decoration: BoxDecoration(
+                color: selected ? AppColors.purple : Colors.transparent,
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: Icon(icon, size: 20, color: selected ? Colors.white : AppColors.inkSoft),
             ),
-            child: Icon(icon, size: 20, color: selected ? const Color(0xFF3A2400) : AppColors.textSecondary),
           ),
         ),
       );
@@ -396,88 +385,15 @@ class _KindToggle extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: AppColors.backgroundBottom.withValues(alpha: 0.6),
+        color: AppColors.cardInner,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.outline),
+        border: Border.all(color: Colors.white, width: 2),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           option(PlayerKind.human, Icons.person_rounded, 'Human'),
           option(PlayerKind.computer, Icons.smart_toy_rounded, 'Computer'),
-        ],
-      ),
-    );
-  }
-}
-
-class _Segmented<T> extends StatelessWidget {
-  const _Segmented({
-    required this.values,
-    required this.selected,
-    required this.label,
-    required this.onChanged,
-    this.icon,
-    this.compact = false,
-  });
-
-  final List<T> values;
-  final T selected;
-  final String Function(T) label;
-  final IconData Function(T)? icon;
-  final ValueChanged<T> onChanged;
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: AppColors.surface.withValues(alpha: 0.85),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.outline),
-      ),
-      child: Row(
-        children: [
-          for (final v in values)
-            Expanded(
-              child: Pressable(
-                onTap: () => onChanged(v),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  padding: EdgeInsets.symmetric(vertical: compact ? 8 : 12),
-                  decoration: BoxDecoration(
-                    color: v == selected ? AppColors.gold : Colors.transparent,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      if (icon != null) ...[
-                        Icon(
-                          icon!(v),
-                          size: 18,
-                          color: v == selected ? const Color(0xFF3A2400) : AppColors.textSecondary,
-                        ),
-                        const SizedBox(width: 6),
-                      ],
-                      Flexible(
-                        child: Text(
-                          label(v),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: compact ? 13 : 15,
-                            color: v == selected ? const Color(0xFF3A2400) : AppColors.textSecondary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
         ],
       ),
     );
@@ -492,18 +408,19 @@ class _RulesSummary extends StatelessWidget {
   Widget build(BuildContext context) {
     final isClassic = rules == LudoRules.classic;
     final entry = (rules.entryRolls.toList()..sort()).join(' or ');
-    return Padding(
-      padding: const EdgeInsets.only(top: 4),
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.35), borderRadius: BorderRadius.circular(14)),
       child: Row(
         children: [
-          const Icon(Icons.rule_rounded, size: 18, color: AppColors.textSecondary),
+          const Icon(Icons.rule_rounded, size: 18, color: AppColors.ink),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               isClassic
                   ? 'Classic rules · change house rules in Settings'
                   : 'House rules · enter on $entry${rules.blockades ? ' · blockades' : ''} · edit in Settings',
-              style: const TextStyle(color: AppColors.textSecondary, fontSize: 13),
+              style: AppText.body(13),
             ),
           ),
         ],

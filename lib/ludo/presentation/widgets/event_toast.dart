@@ -4,9 +4,10 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../application/game_controller.dart';
+import 'common.dart';
 import 'ludo_colors.dart';
 
-/// Pops up a short message for each new [GameEvent], then fades it away.
+/// Pops up a short banner for each new [GameEvent], then fades it away.
 class EventToast extends StatefulWidget {
   const EventToast({super.key, required this.event});
   final GameEvent? event;
@@ -52,31 +53,46 @@ class _EventToastState extends State<EventToast> {
     final e = _shown;
     return IgnorePointer(
       child: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 260),
-        switchInCurve: Curves.easeOutBack,
+        duration: const Duration(milliseconds: 320),
+        switchInCurve: Curves.elasticOut,
+        switchOutCurve: Curves.easeIn,
         transitionBuilder: (child, anim) => FadeTransition(
           opacity: anim,
-          child: ScaleTransition(scale: Tween(begin: 0.8, end: 1.0).animate(anim), child: child),
+          child: ScaleTransition(scale: Tween(begin: 0.6, end: 1.0).animate(anim), child: child),
         ),
         child: e == null
             ? const SizedBox.shrink(key: ValueKey('none'))
             : Container(
                 key: ValueKey(e.id),
-                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                margin: const EdgeInsets.symmetric(horizontal: 24),
+                padding: const EdgeInsets.fromLTRB(10, 8, 20, 8),
                 decoration: BoxDecoration(
-                  color: AppColors.backgroundBottom.withValues(alpha: 0.88),
+                  gradient: const LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [AppColors.purpleLight, AppColors.purple],
+                  ),
                   borderRadius: BorderRadius.circular(30),
-                  border: Border.all(color: (e.color?.light ?? AppColors.gold), width: 2),
-                  boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.35), blurRadius: 14)],
+                  border: Border.all(color: Colors.white, width: 3),
+                  boxShadow: [
+                    BoxShadow(color: Colors.black.withValues(alpha: 0.3), blurRadius: 14, offset: const Offset(0, 6)),
+                  ],
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(_icon(e.kind), color: e.color?.light ?? AppColors.gold, size: 22),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(e.text, style: AppText.title(18), textAlign: TextAlign.center),
+                    Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: e.color?.base ?? AppColors.gold,
+                        border: Border.all(color: Colors.white, width: 2),
+                      ),
+                      child: Icon(_icon(e.kind), color: Colors.white, size: 20),
                     ),
+                    const SizedBox(width: 10),
+                    Flexible(child: OutlinedText(e.text, size: 19, stroke: AppColors.purpleEdge, depth: 1.5)),
                   ],
                 ),
               ),

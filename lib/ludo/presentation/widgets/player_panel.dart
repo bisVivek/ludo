@@ -2,11 +2,17 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../domain/models/player.dart';
+import '../../domain/models/player_color.dart';
+import 'common.dart';
 import 'dice_view.dart';
 import 'ludo_colors.dart';
 
-/// A seat card beside the board: avatar, name, tokens home and (on this
-/// player's turn) the interactive die.
+/// A seat card beside the board: framed avatar, the player's full name, and
+/// below it either the interactive die (on this player's turn) or the tokens
+/// home and a short role line.
+///
+/// The name always gets the whole width beside the avatar; long names shrink
+/// to fit instead of being cut off.
 class PlayerPanel extends StatelessWidget {
   const PlayerPanel({
     super.key,
@@ -16,6 +22,8 @@ class PlayerPanel extends StatelessWidget {
     required this.mirrored,
     required this.diceValue,
     required this.rolling,
+    this.avatar,
+    this.isYou = false,
     this.onRoll,
   });
 
@@ -23,48 +31,120 @@ class PlayerPanel extends StatelessWidget {
   final bool active;
   final double height;
 
-  /// Right-hand panels put the die on the inner (left) side.
+  /// Right-hand panels put the avatar on the outer (right) side.
   final bool mirrored;
   final int? diceValue;
   final bool rolling;
+
+  /// Custom avatar (the user's profile); defaults to a seat avatar.
+  final Widget? avatar;
+
+  /// Marks the device owner's seat with a "YOU" tag.
+  final bool isYou;
   final VoidCallback? onRoll;
 
   @override
   Widget build(BuildContext context) {
     final color = player.color;
-    final avatar = height * 0.62;
-    final diceSize = height * 0.56;
+    final avatarSize = height * 0.66;
+    final diceSize = height * 0.48;
     final finished = player.finishRank != null;
+    final showDice = active && !finished;
+    final align = mirrored ? CrossAxisAlignment.end : CrossAxisAlignment.start;
+
+    final name = SizedBox(
+      width: double.infinity,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: mirrored ? Alignment.centerRight : Alignment.centerLeft,
+        child: Text(
+          player.name,
+          maxLines: 1,
+          style: AppText.title(height * 0.22),
+          semanticsLabel: isYou ? '${player.name} (you)' : player.name,
+        ),
+      ),
+    );
+
+    final dots = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < kTokensPerPlayer; i++)
+          Container(
+            width: height * 0.11,
+            height: height * 0.11,
+            margin: EdgeInsets.symmetric(horizontal: height * 0.0175),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: i < player.tokensHome ? color.base : Colors.white,
+              border: Border.all(color: i < player.tokensHome ? color.dark : AppColors.starEmpty, width: 1.2),
+            ),
+          ),
+      ],
+    );
+
+    final role = Text(
+      player.isComputer ? 'CPU · ${player.difficulty.label}' : (isYou ? 'You' : 'Player'),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: AppText.body(height * 0.13, color: AppColors.inkSoft),
+    );
+
+    // Bottom line: the die while it is this seat's turn, otherwise progress.
+    final Widget lower = showDice
+        ? Row(
+            mainAxisSize: MainAxisSize.min,
+            textDirection: mirrored ? TextDirection.rtl : TextDirection.ltr,
+            children: [
+              SizedBox.square(
+                dimension: diceSize,
+                child: OverflowBox(
+                  maxWidth: diceSize * 1.2,
+                  maxHeight: diceSize * 1.2,
+                  child: DiceView(
+                    key: const ValueKey('dice'),
+                    value: diceValue,
+                    rolling: rolling,
+                    color: color,
+                    size: diceSize,
+                    onTap: onRoll,
+                  ),
+                ),
+              ),
+              SizedBox(width: height * 0.08),
+              Flexible(
+                child: FittedBox(fit: BoxFit.scaleDown, child: dots),
+              ),
+            ],
+          )
+        : Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: align,
+            children: [
+              FittedBox(fit: BoxFit.scaleDown, child: dots),
+              SizedBox(height: height * 0.04),
+              role,
+            ],
+          );
 
     final info = Expanded(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: mirrored ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+        crossAxisAlignment: align,
         children: [
-          Text(player.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.title(height * 0.2)),
-          SizedBox(height: height * 0.05),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (var i = 0; i < kTokensPerPlayer; i++)
-                Container(
-                  width: height * 0.1,
-                  height: height * 0.1,
-                  margin: EdgeInsets.only(right: height * 0.035),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: i < player.tokensHome ? color.light : Colors.white.withValues(alpha: 0.12),
-                    border: Border.all(color: color.light.withValues(alpha: 0.6), width: 1),
-                  ),
-                ),
-            ],
-          ),
+          name,
           SizedBox(height: height * 0.04),
-          Text(
-            player.isComputer ? 'CPU · ${player.difficulty.label}' : 'Player',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: height * 0.13, color: AppColors.textSecondary),
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 220),
+            transitionBuilder: (child, anim) => FadeTransition(
+              opacity: anim,
+              child: ScaleTransition(scale: anim, alignment: Alignment.center, child: child),
+            ),
+            layoutBuilder: (current, previous) => Stack(
+              alignment: mirrored ? Alignment.centerRight : Alignment.centerLeft,
+              children: [...previous, ?current],
+            ),
+            child: KeyedSubtree(key: ValueKey(showDice), child: lower),
           ),
         ],
       ),
@@ -73,83 +153,80 @@ class PlayerPanel extends StatelessWidget {
     final avatarWidget = Stack(
       clipBehavior: Clip.none,
       children: [
-        Container(
-          width: avatar,
-          height: avatar,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: LinearGradient(
-              colors: [color.light, color.dark],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
+        avatar ?? PlayerAvatar.seat(seat: color, computer: player.isComputer, size: avatarSize),
+        if (isYou && !finished)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: -height * 0.08,
+            child: Center(
+              child: _YouTag(color: color, height: height * 0.2),
             ),
-            border: Border.all(color: Colors.white, width: 2),
           ),
-          child: Icon(
-            player.isComputer ? Icons.smart_toy_rounded : Icons.person_rounded,
-            color: Colors.white,
-            size: avatar * 0.58,
-          ),
-        ),
         if (finished)
           Positioned(
-            right: -4,
-            bottom: -4,
-            child: _RankBadge(rank: player.finishRank!, size: avatar * 0.5),
+            right: -6,
+            bottom: -6,
+            child: _RankBadge(rank: player.finishRank!, size: avatarSize * 0.5),
           ),
       ],
     );
 
-    // The dice slot only takes space on the active seat, leaving room for names.
-    final showDice = active && !finished;
-    final dice = AnimatedContainer(
-      duration: const Duration(milliseconds: 260),
-      curve: Curves.easeOutCubic,
-      width: showDice ? diceSize * 1.15 : 0,
-      height: diceSize * 1.15,
-      child: OverflowBox(
-        maxWidth: diceSize * 1.15,
-        minWidth: diceSize * 1.15,
-        child: Center(
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 220),
-            transitionBuilder: (child, anim) => ScaleTransition(scale: anim, child: child),
-            child: showDice
-                ? DiceView(
-                    key: const ValueKey('dice'),
-                    value: diceValue,
-                    rolling: rolling,
-                    color: color,
-                    size: diceSize,
-                    onTap: onRoll,
-                  )
-                : SizedBox.square(key: const ValueKey('empty'), dimension: diceSize),
+    final children = [avatarWidget, SizedBox(width: height * 0.1), info];
+    return AnimatedScale(
+      scale: active ? 1 : 0.96,
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeOutBack,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOut,
+        height: height,
+        padding: EdgeInsets.symmetric(horizontal: height * 0.1),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: active ? [Colors.white, color.tint] : const [Color(0xFFF7FBFF), AppColors.cardInner],
           ),
+          borderRadius: BorderRadius.circular(height * 0.28),
+          border: Border.all(color: active ? color.base : Colors.white, width: active ? 3.5 : 3),
+          boxShadow: [
+            if (active) BoxShadow(color: color.light.withValues(alpha: 0.9), blurRadius: 18, spreadRadius: 2),
+            BoxShadow(color: AppColors.skyPattern.withValues(alpha: 0.35), blurRadius: 8, offset: const Offset(0, 4)),
+          ],
+        ),
+        child: AnimatedOpacity(
+          duration: const Duration(milliseconds: 300),
+          opacity: active || finished ? 1 : 0.85,
+          child: Row(children: mirrored ? children.reversed.toList() : children),
         ),
       ),
     );
-
-    final children = [avatarWidget, SizedBox(width: height * 0.1), info, dice];
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 300),
-      curve: Curves.easeOut,
-      height: height,
-      padding: EdgeInsets.symmetric(horizontal: height * 0.12),
-      decoration: BoxDecoration(
-        color: active ? AppColors.surfaceHigh : AppColors.surface.withValues(alpha: 0.7),
-        borderRadius: BorderRadius.circular(height * 0.28),
-        border: Border.all(color: active ? color.light : AppColors.outline, width: active ? 2.5 : 1),
-        boxShadow: active
-            ? [BoxShadow(color: color.base.withValues(alpha: 0.45), blurRadius: 18, spreadRadius: 1)]
-            : const [],
-      ),
-      child: AnimatedOpacity(
-        duration: const Duration(milliseconds: 300),
-        opacity: active || finished ? 1 : 0.72,
-        child: Row(children: mirrored ? children.reversed.toList() : children),
-      ),
-    );
   }
+}
+
+/// Small "YOU" ribbon under the owner's avatar.
+class _YouTag extends StatelessWidget {
+  const _YouTag({required this.color, required this.height});
+  final PlayerColor color;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    height: height,
+    padding: EdgeInsets.symmetric(horizontal: height * 0.4),
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: color.base,
+      borderRadius: BorderRadius.circular(height / 2),
+      border: Border.all(color: Colors.white, width: 1.5),
+    ),
+    child: Text(
+      'YOU',
+      style: AppText.title(height * 0.62, color: Colors.white),
+      semanticsLabel: '',
+    ),
+  );
 }
 
 class _RankBadge extends StatelessWidget {
@@ -163,7 +240,7 @@ class _RankBadge extends StatelessWidget {
       1 => AppColors.gold,
       2 => const Color(0xFFD5DCE8),
       3 => const Color(0xFFE09A5B),
-      _ => AppColors.textSecondary,
+      _ => AppColors.starEmpty,
     };
     return Container(
       width: size,
@@ -172,9 +249,10 @@ class _RankBadge extends StatelessWidget {
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         color: color,
-        border: Border.all(color: Colors.white, width: 1.5),
+        border: Border.all(color: Colors.white, width: 2),
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.25), blurRadius: 4)],
       ),
-      child: Text('$rank', style: AppText.title(size * 0.55, color: const Color(0xFF2B1A00))),
+      child: Text('$rank', style: AppText.title(size * 0.55, color: const Color(0xFF4A2C00))),
     );
   }
 }

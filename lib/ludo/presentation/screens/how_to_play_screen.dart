@@ -15,6 +15,32 @@ class HowToPlayScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return Scaffold(
+      body: SkyBackground(
+        child: SafeArea(
+          child: Column(
+            children: [
+              const ScreenHeader(title: 'How to Play'),
+              Expanded(child: RulesView(rules: rules)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Scrollable list of rule cards; used by [HowToPlayScreen] and the home hub.
+class RulesView extends StatelessWidget {
+  const RulesView({super.key, required this.rules, this.bottomPadding = 24});
+
+  final LudoRules rules;
+  final double bottomPadding;
+
+  static const _tints = [GlossColor.orange, GlossColor.green, GlossColor.blue, GlossColor.red, GlossColor.purple];
+
+  @override
+  Widget build(BuildContext context) {
     final entry = (rules.entryRolls.toList()..sort()).join(' or ');
     final bonuses = [
       if (rules.extraTurnOnSix) 'rolling a 6',
@@ -68,59 +94,61 @@ class HowToPlayScreen extends StatelessWidget {
             ? 'The first player home wins; play continues to decide the other places.'
             : 'The first player to bring all four tokens home wins the game.',
       ),
+      (
+        Icons.view_in_ar_rounded,
+        '3D view',
+        'Tap the 3D button during a game to tilt the board and stand the pawns up. Tap 2D to go back.',
+      ),
     ];
 
-    return Scaffold(
-      body: GameBackground(
-        child: SafeArea(
-          child: Column(
-            children: [
-              const ScreenHeader(title: 'How to Play'),
-              Expanded(
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 560),
-                    child: ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-                      itemCount: items.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 10),
-                      itemBuilder: (context, i) {
-                        final (icon, title, body) = items[i];
-                        return GameCard(
-                          padding: const EdgeInsets.all(14),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Container(
-                                width: 40,
-                                height: 40,
-                                decoration: BoxDecoration(
-                                  color: AppColors.gold.withValues(alpha: 0.15),
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Icon(icon, color: AppColors.gold),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(title, style: AppText.title(18)),
-                                    const SizedBox(height: 4),
-                                    Text(body, style: const TextStyle(color: AppColors.textSecondary, height: 1.35)),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        );
-                      },
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: ListView.separated(
+          padding: EdgeInsets.fromLTRB(16, 4, 16, bottomPadding),
+          itemCount: items.length,
+          separatorBuilder: (_, _) => const SizedBox(height: 10),
+          itemBuilder: (context, i) {
+            final (icon, title, body) = items[i];
+            final tint = _tints[i % _tints.length];
+            return GameCard(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [tint.light, tint.base],
+                      ),
+                      borderRadius: BorderRadius.circular(13),
+                      border: Border.all(color: Colors.white, width: 2),
+                      boxShadow: [BoxShadow(color: tint.edge, offset: const Offset(0, 2))],
+                    ),
+                    child: Icon(icon, color: Colors.white),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(title, style: AppText.title(19)),
+                        const SizedBox(height: 3),
+                        Text(
+                          body,
+                          style: AppText.body(14, color: AppColors.inkSoft, weight: FontWeight.w600),
+                        ),
+                      ],
                     ),
                   ),
-                ),
+                ],
               ),
-            ],
-          ),
+            );
+          },
         ),
       ),
     );

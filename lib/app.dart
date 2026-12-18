@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'app_scope.dart';
 import 'core/theme/app_theme.dart';
 import 'ludo/presentation/screens/home_screen.dart';
+import 'ludo/presentation/screens/splash_screen.dart';
 
 class LudoApp extends StatelessWidget {
   const LudoApp({super.key, required this.services});
@@ -17,7 +18,8 @@ class LudoApp extends StatelessWidget {
         title: 'Ludo Offline',
         debugShowCheckedModeBanner: false,
         theme: buildAppTheme(),
-        home: const HomeScreen(),
+        navigatorObservers: [homeRouteObserver],
+        home: const SplashScreen(),
       ),
     );
   }

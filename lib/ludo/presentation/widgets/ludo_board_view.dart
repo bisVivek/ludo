@@ -13,13 +13,31 @@ import 'token_view.dart';
 
 /// The playable board: static painted board + animated token layer.
 ///
-/// Taps are resolved at board level to the nearest movable token, so pieces
-/// stay easy to hit even on small phones where a cell is ~22 px.
+/// [tilt] (0..1) blends between the flat top-down board and a 3D view in
+/// which the board leans back in perspective and tokens become standing
+/// pawns. Taps are resolved in screen space to the nearest movable token, so
+/// pieces stay easy to hit in both views and on small phones.
 class LudoBoardView extends StatefulWidget {
-  const LudoBoardView({super.key, required this.controller, required this.size});
+  const LudoBoardView({super.key, required this.controller, required this.size, this.tilt = 0});
 
   final GameController controller;
   final double size;
+  final double tilt;
+
+  /// Maximum lean of the board in 3D, in radians.
+  static const double maxTilt = 0.62;
+
+  /// Board-plane → screen transform for a given [tilt].
+  static Matrix4 boardMatrix(double size, double tilt) {
+    final c = size / 2;
+    final k = 1 - 0.1 * tilt;
+    return Matrix4.identity()
+      ..translateByDouble(c, c + size * 0.04 * tilt, 0, 1)
+      ..scaleByDouble(k, k, 1, 1)
+      ..multiply(Matrix4.identity()..setEntry(3, 2, 0.5 * tilt / size))
+      ..rotateX(-maxTilt * tilt)
+      ..translateByDouble(-c, -c, 0, 1);
+  }
 
   @override
   State<LudoBoardView> createState() => _LudoBoardViewState();
@@ -36,6 +54,7 @@ class _LudoBoardViewState extends State<LudoBoardView> with SingleTickerProvider
   late final AnimationController _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 650));
 
   GameController get _c => widget.controller;
+  bool get _standing => widget.tilt > 0.5;
 
   @override
   void initState() {
@@ -105,10 +124,14 @@ class _LudoBoardViewState extends State<LudoBoardView> with SingleTickerProvider
       placements.add(_TokenPlacement(ref, Offset(point.x * cell, point.y * cell) + offset, size));
     }
 
-    // Draw order: others, then current player, then the moving token on top.
+    // Draw order: farther (higher on the board) first, then current player,
+    // then returning and moving tokens on top.
     final current = state.isFinished ? null : state.currentPlayer.color;
     int rank(TokenRef r) => r == moving ? 3 : (_c.isReturning(r) ? 2 : (r.color == current ? 1 : 0));
-    placements.sort((a, b) => rank(a.ref).compareTo(rank(b.ref)));
+    placements.sort((a, b) {
+      final byRank = rank(a.ref).compareTo(rank(b.ref));
+      return byRank != 0 ? byRank : a.centre.dy.compareTo(b.centre.dy);
+    });
     return placements;
   }
 
@@ -125,20 +148,33 @@ class _LudoBoardViewState extends State<LudoBoardView> with SingleTickerProvider
     }
   }
 
-  void _handleTap(Offset local, List<_TokenPlacement> placements, double cell) {
+  /// Where a token visibly appears on screen (centre of the piece).
+  Offset _visualCentre(Matrix4 m, _TokenPlacement p) {
+    final base = MatrixUtils.transformPoint(m, p.centre);
+    if (!_standing) return base;
+    return base - Offset(0, p.size * 0.6 * _scaleAt(m, p.centre));
+  }
+
+  double _scaleAt(Matrix4 m, Offset point) {
+    final s = m.storage;
+    final w = s[3] * point.dx + s[7] * point.dy + s[15];
+    return (1 - 0.1 * widget.tilt) / w;
+  }
+
+  void _handleTap(Offset local, Matrix4 m, List<_TokenPlacement> placements, double cell) {
     final movable = _c.movableTokens;
     if (movable.isEmpty) return;
     _TokenPlacement? best;
     var bestDist = double.infinity;
     for (final p in placements) {
       if (!movable.contains(p.ref)) continue;
-      final d = (p.centre - local).distance;
+      final d = (_visualCentre(m, p) - local).distance / _scaleAt(m, p.centre);
       if (d < bestDist) {
         bestDist = d;
         best = p;
       }
     }
-    if (best != null && bestDist <= cell * 1.3) {
+    if (best != null && bestDist <= cell * 1.4) {
       _c.selectToken(best.ref);
     }
   }
@@ -148,69 +184,142 @@ class _LudoBoardViewState extends State<LudoBoardView> with SingleTickerProvider
     final size = widget.size;
     final cell = size / BoardLayout.gridSize;
     final colors = {for (final p in _c.state.players) p.color};
+    final matrix = LudoBoardView.boardMatrix(size, widget.tilt);
+    final tiltAngle = LudoBoardView.maxTilt * widget.tilt;
+
+    final board = Stack(
+      clipBehavior: Clip.none,
+      children: [
+        // Board thickness, visible as an edge below the board.
+        Positioned(
+          left: 0,
+          right: 0,
+          top: cell * 0.35,
+          height: size,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: const Color(0xFFCFC2A2),
+              borderRadius: BorderRadius.circular(cell * 0.7),
+              boxShadow: [
+                BoxShadow(color: Colors.black.withValues(alpha: 0.35), blurRadius: 22, offset: Offset(0, cell * 0.6)),
+              ],
+            ),
+          ),
+        ),
+        RepaintBoundary(
+          child: CustomPaint(
+            size: Size.square(size),
+            painter: BoardPainter(rules: _c.state.rules, activeColors: colors),
+          ),
+        ),
+        ListenableBuilder(
+          listenable: _c,
+          builder: (context, _) {
+            final placements = _layout(cell);
+            final movable = _c.movableTokens;
+            final event = _c.lastEvent;
+            return SizedBox.square(
+              dimension: size,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  if (_standing) ...[
+                    for (final p in placements) _flatShadow(p),
+                    for (final p in placements)
+                      if (movable.contains(p.ref)) _flatRing(p),
+                  ],
+                  for (final p in placements) _token(p, movable.contains(p.ref), tiltAngle),
+                  if (event != null && event.actor != null && event.kind == GameEventKind.capture)
+                    _burstAt(event, placements, cell),
+                ],
+              ),
+            );
+          },
+        ),
+      ],
+    );
 
     return SizedBox.square(
       dimension: size,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(cell * 0.6),
-          boxShadow: [
-            BoxShadow(color: Colors.black.withValues(alpha: 0.45), blurRadius: 24, offset: const Offset(0, 10)),
-          ],
-        ),
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            RepaintBoundary(
-              child: CustomPaint(
-                size: Size.square(size),
-                painter: BoardPainter(rules: _c.state.rules, activeColors: colors),
-              ),
-            ),
-            ListenableBuilder(
-              listenable: _c,
-              builder: (context, _) {
-                final placements = _layout(cell);
-                final movable = _c.movableTokens;
-                final event = _c.lastEvent;
-                return GestureDetector(
-                  behavior: HitTestBehavior.translucent,
-                  onTapUp: (d) => _handleTap(d.localPosition, placements, cell),
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      SizedBox.square(dimension: size),
-                      for (final p in placements)
-                        AnimatedPositioned(
-                          key: ValueKey(p.ref),
-                          left: p.centre.dx - p.size / 2,
-                          top: p.centre.dy - p.size * 0.5,
-                          width: p.size,
-                          height: p.size,
-                          duration: _c.isReturning(p.ref) ? _c.timings.captureReturn : _c.timings.step * 0.85,
-                          curve: _c.isReturning(p.ref) ? Curves.easeInOutCubic : Curves.easeOut,
-                          child: IgnorePointer(
-                            child: TokenView(
-                              color: p.ref.color,
-                              size: p.size,
-                              hop: _c.hopCount(p.ref),
-                              hopDuration: _c.timings.step,
-                              highlight: movable.contains(p.ref) ? _pulse : null,
-                            ),
-                          ),
-                        ),
-                      if (event != null && event.actor != null && (event.kind == GameEventKind.capture))
-                        _burstAt(event, placements, cell),
-                    ],
-                  ),
-                );
-              },
-            ),
-          ],
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapUp: (d) => _handleTap(d.localPosition, matrix, _layout(cell), cell),
+        child: IgnorePointer(
+          child: Transform(transform: matrix, child: board),
         ),
       ),
     );
   }
+
+  Duration _moveDuration(TokenRef ref) => _c.isReturning(ref) ? _c.timings.captureReturn : _c.timings.step * 0.85;
+  Curve _moveCurve(TokenRef ref) => _c.isReturning(ref) ? Curves.easeInOutCubic : Curves.easeOut;
+
+  Widget _token(_TokenPlacement p, bool movable, double tiltAngle) {
+    final standing = _standing;
+    final h = standing ? p.size * 1.5 : p.size;
+    Widget token = TokenView(
+      color: p.ref.color,
+      size: p.size,
+      standing: standing,
+      hop: _c.hopCount(p.ref),
+      hopDuration: _c.timings.step,
+      highlight: movable ? _pulse : null,
+    );
+    if (standing) {
+      // Counter-rotate about the base so the pawn stands up off the board.
+      token = Transform(alignment: const Alignment(0, 0.72), transform: Matrix4.rotationX(tiltAngle), child: token);
+    }
+    return AnimatedPositioned(
+      key: ValueKey(p.ref),
+      left: p.centre.dx - p.size / 2,
+      top: standing ? p.centre.dy - h * 0.86 : p.centre.dy - p.size * 0.5,
+      width: p.size,
+      height: h,
+      duration: _moveDuration(p.ref),
+      curve: _moveCurve(p.ref),
+      child: token,
+    );
+  }
+
+  Widget _flatShadow(_TokenPlacement p) => AnimatedPositioned(
+    key: ValueKey('shadow-${p.ref}'),
+    left: p.centre.dx - p.size * 0.45,
+    top: p.centre.dy - p.size * 0.45,
+    width: p.size * 0.9,
+    height: p.size * 0.9,
+    duration: _moveDuration(p.ref),
+    curve: _moveCurve(p.ref),
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: RadialGradient(colors: [Colors.black.withValues(alpha: 0.4), Colors.black.withValues(alpha: 0)]),
+      ),
+    ),
+  );
+
+  Widget _flatRing(_TokenPlacement p) => Positioned(
+    key: ValueKey('ring-${p.ref}'),
+    left: p.centre.dx - p.size * 0.75,
+    top: p.centre.dy - p.size * 0.75,
+    width: p.size * 1.5,
+    height: p.size * 1.5,
+    child: AnimatedBuilder(
+      animation: _pulse,
+      builder: (context, _) => Transform.scale(
+        scale: 0.85 + 0.25 * _pulse.value,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 1 - 0.5 * _pulse.value),
+              width: p.size * 0.12,
+            ),
+            boxShadow: [BoxShadow(color: p.ref.color.light, blurRadius: p.size * 0.4)],
+          ),
+        ),
+      ),
+    ),
+  );
 
   Widget _burstAt(GameEvent event, List<_TokenPlacement> placements, double cell) {
     final at = placements.where((p) => p.ref == event.actor).firstOrNull;
@@ -221,9 +330,7 @@ class _LudoBoardViewState extends State<LudoBoardView> with SingleTickerProvider
       top: at.centre.dy - extent / 2,
       width: extent,
       height: extent,
-      child: IgnorePointer(
-        child: _Burst(key: ValueKey(event.id), color: event.token?.color ?? PlayerColor.red),
-      ),
+      child: _Burst(key: ValueKey(event.id), color: event.token?.color ?? PlayerColor.red),
     );
   }
 }

@@ -35,6 +35,9 @@ class AppSettings {
     this.playerName = 'You',
     this.difficulty = AiDifficulty.medium,
     this.rules = LudoRules.classic,
+    this.board3d = false,
+    this.avatarIcon = 0,
+    this.avatarColor = 0,
   });
 
   final bool soundEnabled;
@@ -49,6 +52,13 @@ class AppSettings {
   /// House rules applied to newly started games.
   final LudoRules rules;
 
+  /// Show the board tilted in perspective with standing pawns.
+  final bool board3d;
+
+  /// Profile avatar: index into the avatar icon and colour palettes.
+  final int avatarIcon;
+  final int avatarColor;
+
   AppSettings copyWith({
     bool? soundEnabled,
     bool? vibrationEnabled,
@@ -57,6 +67,9 @@ class AppSettings {
     String? playerName,
     AiDifficulty? difficulty,
     LudoRules? rules,
+    bool? board3d,
+    int? avatarIcon,
+    int? avatarColor,
   }) => AppSettings(
     soundEnabled: soundEnabled ?? this.soundEnabled,
     vibrationEnabled: vibrationEnabled ?? this.vibrationEnabled,
@@ -65,6 +78,9 @@ class AppSettings {
     playerName: playerName ?? this.playerName,
     difficulty: difficulty ?? this.difficulty,
     rules: rules ?? this.rules,
+    board3d: board3d ?? this.board3d,
+    avatarIcon: avatarIcon ?? this.avatarIcon,
+    avatarColor: avatarColor ?? this.avatarColor,
   );
 
   Map<String, dynamic> toJson() => {
@@ -75,6 +91,9 @@ class AppSettings {
     'playerName': playerName,
     'difficulty': difficulty.name,
     'rules': rules.toJson(),
+    'board3d': board3d,
+    'avatarIcon': avatarIcon,
+    'avatarColor': avatarColor,
   };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
@@ -89,6 +108,9 @@ class AppSettings {
       playerName: (name == null || name.isEmpty) ? d.playerName : name,
       difficulty: json['difficulty'] is String ? AiDifficulty.fromName(json['difficulty'] as String) : d.difficulty,
       rules: json['rules'] is Map ? LudoRules.fromJson(Map<String, dynamic>.from(json['rules'] as Map)) : d.rules,
+      board3d: json['board3d'] as bool? ?? d.board3d,
+      avatarIcon: (json['avatarIcon'] as int? ?? d.avatarIcon).clamp(0, 99),
+      avatarColor: (json['avatarColor'] as int? ?? d.avatarColor).clamp(0, 99),
     );
   }
 }

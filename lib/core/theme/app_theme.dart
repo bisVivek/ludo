@@ -1,21 +1,58 @@
 import 'package:flutter/material.dart';
 
-/// Visual tokens shared by every screen.
+/// Design tokens for the bright, casual "sky" look.
 class AppColors {
   const AppColors._();
 
-  static const backgroundTop = Color(0xFF0E1C3D);
-  static const backgroundBottom = Color(0xFF07102A);
-  static const surface = Color(0xFF172A55);
-  static const surfaceHigh = Color(0xFF203A70);
-  static const outline = Color(0x22FFFFFF);
-  static const gold = Color(0xFFFFC53D);
-  static const goldDark = Color(0xFFD9901A);
-  static const textPrimary = Color(0xFFF6F7FB);
-  static const textSecondary = Color(0xFFA9B6D6);
+  // Sky background.
+  static const skyTop = Color(0xFF3D97E8);
+  static const skyMid = Color(0xFF7CCBFA);
+  static const skyBottom = Color(0xFF55AEF0);
+  static const skyPattern = Color(0xFF1E64B4);
+
+  // Purple chrome (headers, top bar, round buttons).
+  static const purple = Color(0xFF6B6BF2);
+  static const purpleLight = Color(0xFF8E90FF);
+  static const purpleDark = Color(0xFF4A46C9);
+  static const purpleEdge = Color(0xFF34309E);
+
+  // Light card bodies.
+  static const card = Color(0xFFF2F8FF);
+  static const cardInner = Color(0xFFDDEBFF);
+  static const cardBorder = Colors.white;
+
+  // Text.
+  static const ink = Color(0xFF26306B);
+  static const inkSoft = Color(0xFF6575A8);
+  static const outline = Color(0xFF1B2366);
+
+  // Accents.
+  static const gold = Color(0xFFFFC93C);
+  static const goldDark = Color(0xFFE59A12);
+  static const star = Color(0xFFFFD23F);
+  static const starEmpty = Color(0xFFB9C6E4);
+
+  // Board.
   static const boardBase = Color(0xFFFFFCF5);
   static const boardLine = Color(0xFFD8D1C1);
-  static const danger = Color(0xFFFF5A5F);
+
+  static const danger = Color(0xFFE5484D);
+  static const success = Color(0xFF2BB24C);
+}
+
+/// Glossy button palettes: (light top, base, bottom edge).
+enum GlossColor {
+  green(Color(0xFF7BEA6A), Color(0xFF2FBF3A), Color(0xFF1C8A26)),
+  orange(Color(0xFFFFCB5C), Color(0xFFFF9A1F), Color(0xFFCC6A00)),
+  blue(Color(0xFF8DB8FF), Color(0xFF4F7DF5), Color(0xFF2E4FC2)),
+  red(Color(0xFFFF8A80), Color(0xFFEF3E46), Color(0xFFB01E2A)),
+  purple(Color(0xFFA5A7FF), Color(0xFF6B6BF2), Color(0xFF3F3BB8)),
+  gold(Color(0xFFFFE27A), Color(0xFFFFC21F), Color(0xFFC98A00));
+
+  const GlossColor(this.light, this.base, this.edge);
+  final Color light;
+  final Color base;
+  final Color edge;
 }
 
 class AppText {
@@ -23,60 +60,58 @@ class AppText {
 
   static const display = 'LilitaOne';
 
-  static TextStyle title(double size, {Color color = AppColors.textPrimary}) =>
-      TextStyle(fontFamily: display, fontSize: size, color: color, height: 1.1, letterSpacing: 0.5);
+  /// Chunky display text (titles, buttons, numbers).
+  static TextStyle title(double size, {Color color = AppColors.ink}) =>
+      TextStyle(fontFamily: display, fontSize: size, color: color, height: 1.1, letterSpacing: 0.4);
+
+  /// Bold body text for cards.
+  static TextStyle body(double size, {Color color = AppColors.ink, FontWeight weight = FontWeight.w700}) =>
+      TextStyle(fontSize: size, color: color, fontWeight: weight, height: 1.3);
 }
 
 ThemeData buildAppTheme() {
-  const scheme = ColorScheme.dark(
-    primary: AppColors.gold,
-    onPrimary: Color(0xFF2B1A00),
-    secondary: Color(0xFF64A6FF),
-    surface: AppColors.surface,
-    onSurface: AppColors.textPrimary,
+  const scheme = ColorScheme.light(
+    primary: AppColors.purple,
+    onPrimary: Colors.white,
+    secondary: AppColors.success,
+    surface: AppColors.card,
+    onSurface: AppColors.ink,
     error: AppColors.danger,
   );
-  final base = ThemeData(useMaterial3: true, colorScheme: scheme, brightness: Brightness.dark);
+  final base = ThemeData(useMaterial3: true, colorScheme: scheme, brightness: Brightness.light);
   return base.copyWith(
-    scaffoldBackgroundColor: AppColors.backgroundBottom,
-    textTheme: base.textTheme.apply(bodyColor: AppColors.textPrimary, displayColor: AppColors.textPrimary),
-    appBarTheme: const AppBarTheme(
-      backgroundColor: Colors.transparent,
-      elevation: 0,
-      centerTitle: true,
-      titleTextStyle: TextStyle(fontFamily: AppText.display, fontSize: 24, color: AppColors.textPrimary),
-    ),
+    scaffoldBackgroundColor: AppColors.skyTop,
+    textTheme: base.textTheme.apply(bodyColor: AppColors.ink, displayColor: AppColors.ink),
+    iconTheme: const IconThemeData(color: AppColors.ink),
     switchTheme: SwitchThemeData(
-      thumbColor: WidgetStateProperty.resolveWith(
-        (s) => s.contains(WidgetState.selected) ? const Color(0xFF2B1A00) : AppColors.textSecondary,
-      ),
+      thumbColor: WidgetStateProperty.all(Colors.white),
       trackColor: WidgetStateProperty.resolveWith(
-        (s) => s.contains(WidgetState.selected) ? AppColors.gold : AppColors.surfaceHigh,
+        (s) => s.contains(WidgetState.selected) ? AppColors.success : AppColors.starEmpty,
       ),
+      trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: AppColors.backgroundBottom.withValues(alpha: 0.6),
+      fillColor: Colors.white,
       isDense: true,
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      hintStyle: const TextStyle(color: AppColors.inkSoft),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: AppColors.outline),
+        borderSide: const BorderSide(color: AppColors.cardInner, width: 2),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: AppColors.outline),
+        borderSide: const BorderSide(color: AppColors.cardInner, width: 2),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: AppColors.gold, width: 1.5),
+        borderSide: const BorderSide(color: AppColors.purple, width: 2),
       ),
     ),
-    dialogTheme: const DialogThemeData(backgroundColor: AppColors.surface),
-    snackBarTheme: const SnackBarThemeData(
-      backgroundColor: AppColors.surfaceHigh,
-      contentTextStyle: TextStyle(color: AppColors.textPrimary),
-      behavior: SnackBarBehavior.floating,
+    textSelectionTheme: const TextSelectionThemeData(cursorColor: AppColors.purple),
+    tooltipTheme: const TooltipThemeData(
+      decoration: BoxDecoration(color: AppColors.purpleDark, borderRadius: BorderRadius.all(Radius.circular(8))),
     ),
   );
 }

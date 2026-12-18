@@ -97,18 +97,24 @@ class LudoPlayer {
   /// Sum of token progress (yard counts as 0); used for tie-break rankings.
   int get totalProgress => tokens.fold(0, (sum, t) => sum + (t < 0 ? 0 : t + 1));
 
-  LudoPlayer copyWith({List<int>? tokens, int? captures, int? timesCaptured, int? sixesRolled, int? finishRank}) =>
-      LudoPlayer(
-        color: color,
-        name: name,
-        kind: kind,
-        difficulty: difficulty,
-        tokens: tokens ?? this.tokens,
-        captures: captures ?? this.captures,
-        timesCaptured: timesCaptured ?? this.timesCaptured,
-        sixesRolled: sixesRolled ?? this.sixesRolled,
-        finishRank: finishRank ?? this.finishRank,
-      );
+  LudoPlayer copyWith({
+    String? name,
+    List<int>? tokens,
+    int? captures,
+    int? timesCaptured,
+    int? sixesRolled,
+    int? finishRank,
+  }) => LudoPlayer(
+    color: color,
+    name: name ?? this.name,
+    kind: kind,
+    difficulty: difficulty,
+    tokens: tokens ?? this.tokens,
+    captures: captures ?? this.captures,
+    timesCaptured: timesCaptured ?? this.timesCaptured,
+    sixesRolled: sixesRolled ?? this.sixesRolled,
+    finishRank: finishRank ?? this.finishRank,
+  );
 
   LudoPlayer withToken(int index, int progress) {
     final next = List<int>.of(tokens);

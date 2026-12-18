@@ -8,6 +8,9 @@ build does not even request the `INTERNET` permission.
 - **Rules:** classic Ludo, with house rules you can switch on or off in Settings.
 - **Saving:** the game saves itself after every roll and move, and when the app goes to the background. Reopen the app and choose **Continue game**.
 - **Statistics:** lifetime stats (wins, losses, streaks, fastest win, captures), per-player records and the last 50 matches.
+- **Look and feel:** a bright, casual "sky" style with chunky outlined titles, glossy buttons and popups. An animated title screen leads to a hub with Stats, Play and Rules tabs, quick-start popups, game options and a profile editor (name, avatar, colour).
+- **3D board:** tap **3D** during a game to tilt the board into perspective with standing pawns; tap **2D** to go back. The choice is remembered (also in Settings).
+- **Your seat:** against the computer, your seat shows your profile avatar, your current profile name and a YOU tag.
 
 ## Running
 
@@ -37,8 +40,9 @@ lib/
     application/             GameController (turn flow, animation sequencing, AI scheduling,
                              autosave, pause/background), SettingsController, GameFactory
     presentation/
-      screens/               home, setup, game, result, settings, stats, how-to-play
-      widgets/               board painter, tokens, dice, player panels, confetti, toasts
+      screens/               splash, home hub (+ popups), setup, game, result, settings, stats, how-to-play
+      widgets/               board painter, 3D-capable board view, tokens and pawns, dice, player panels,
+                             shared game UI kit (common.dart), confetti, toasts
 tool/
   generate_sounds.dart       synthesises every sound effect (no third-party audio)
   generate_icons.dart        renders the launcher icons
@@ -55,6 +59,9 @@ Each layer has one job:
 - **Board layout.** All board positions come from `BoardLayout`, which describes red's
   quarter once and rotates it for the other three colours. The painter, the tokens and the
   tests all read from it.
+- **3D view.** `LudoBoardView` draws the same flat board through one perspective matrix
+  (`LudoBoardView.boardMatrix`); pawns are counter-rotated so they stand up. Taps are matched
+  in screen space against each token's projected position, so selection works in 2D and 3D.
 
 ## Rules
 
@@ -108,7 +115,7 @@ A test checks that the hard AI beats a random mover in more than 65% of 120 seed
 - If platform storage is unavailable at start-up, the app falls back to in-memory storage
   and stays playable.
 
-## Tests (116)
+## Tests (129)
 
 - `test/domain`: board geometry, dice, every rule including sixes, captures, safe squares,
   blockades, the home path, winning and turn rotation for every player combination, fuzzed
@@ -119,9 +126,11 @@ A test checks that the hard AI beats a random mover in more than 65% of 120 seed
 - `test/application`: controller turn flow, autosave and restore, pause and background,
   computer turns, three sixes, captures, 2/3/4-player computer games running to completion,
   and disposal mid-game.
-- `test/widget`: the full user flow (home → setup → play → save & exit → continue), token
-  selection by tapping the board, the result and stats screens, persistence of settings,
-  and layout checks at six screen sizes from 320×568 to tablet and wide windows.
+- `test/widget`: the full user flow (splash → hub → quick play or setup → play → save & exit →
+  continue), quick-play popups, the profile editor, the 3D toggle, token selection by tapping
+  both the flat and the 3D board, your name and avatar on your seat, the result and stats
+  screens, persistence of settings, and 2D and 3D layout checks at six screen sizes from
+  320×568 to tablet and wide windows.
 
 ## Before releasing to a store
 

@@ -111,6 +111,33 @@ void main() {
       store.data['ludo.settings'] = '[1,2,3]';
       expect(repo.load().playerName, 'You');
     });
+
+    test('3D board and avatar round trip; old saves get defaults', () async {
+      final store = MemoryStore();
+      final repo = SettingsRepository(store);
+      final defaults = repo.load();
+      expect(defaults.board3d, isFalse);
+      expect(defaults.avatarIcon, 0);
+      expect(defaults.avatarColor, 0);
+
+      await repo.save(defaults.copyWith(board3d: true, avatarIcon: 4, avatarColor: 6));
+      final s = repo.load();
+      expect(s.board3d, isTrue);
+      expect(s.avatarIcon, 4);
+      expect(s.avatarColor, 6);
+
+      // Settings written before these fields existed still load.
+      store.data['ludo.settings'] = '{"soundEnabled":false}';
+      final legacy = repo.load();
+      expect(legacy.soundEnabled, isFalse);
+      expect(legacy.board3d, isFalse);
+      expect(legacy.avatarIcon, 0);
+
+      // Out-of-range values are clamped rather than crashing the UI.
+      store.data['ludo.settings'] = '{"avatarIcon":-5,"avatarColor":1000}';
+      expect(repo.load().avatarIcon, 0);
+      expect(repo.load().avatarColor, 99);
+    });
   });
 
   group('StatsRepository', () {

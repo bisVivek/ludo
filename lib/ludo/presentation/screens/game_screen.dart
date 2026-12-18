@@ -24,16 +24,36 @@ class GameScreen extends StatefulWidget {
   final GameState initial;
 
   static Route<void> route(GameState state) => PageRouteBuilder(
-    transitionDuration: const Duration(milliseconds: 350),
+    transitionDuration: const Duration(milliseconds: 380),
     pageBuilder: (_, _, _) => GameScreen(initial: state),
     transitionsBuilder: (_, anim, _, child) => FadeTransition(
       opacity: anim,
       child: ScaleTransition(
-        scale: Tween(begin: 1.04, end: 1.0).animate(CurvedAnimation(parent: anim, curve: Curves.easeOut)),
+        scale: Tween(begin: 1.06, end: 1.0).animate(CurvedAnimation(parent: anim, curve: Curves.easeOutCubic)),
         child: child,
       ),
     ),
   );
+
+  /// The device owner's seat: the only human seat in a game against the
+  /// computer. Pass & Play has no single owner, so it returns null there.
+  static int? ownerIndex(GameState s) {
+    if (s.mode != GameMode.vsComputer) return null;
+    final humans = [
+      for (var i = 0; i < s.players.length; i++)
+        if (!s.players[i].isComputer) i,
+    ];
+    return humans.length == 1 ? humans.single : null;
+  }
+
+  /// Shows the current profile name on the owner's seat, so a rename in the
+  /// profile carries into saved games too.
+  static GameState withProfileName(GameState s, String name) {
+    final i = ownerIndex(s);
+    final trimmed = name.trim();
+    if (i == null || trimmed.isEmpty || s.players[i].name == trimmed) return s;
+    return s.replacePlayer(s.players[i].copyWith(name: trimmed));
+  }
 
   @override
   State<GameScreen> createState() => _GameScreenState();
@@ -41,9 +61,12 @@ class GameScreen extends StatefulWidget {
 
 enum _MenuAction { resume, restart, rules, home }
 
-class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
+class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   GameController? _controller;
   bool _leaving = false;
+
+  /// 0 = flat top-down board, 1 = tilted 3D board.
+  late final AnimationController _tilt = AnimationController(vsync: this, duration: const Duration(milliseconds: 650));
 
   GameController get c => _controller!;
 
@@ -59,8 +82,9 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     if (_controller != null) return;
     final services = AppScope.of(context);
     final settings = services.settings.settings;
+    _tilt.value = settings.board3d ? 1 : 0;
     _controller = GameController(
-      initial: widget.initial,
+      initial: GameScreen.withProfileName(widget.initial, settings.playerName),
       dice: services.createDice(),
       ai: services.createAi(),
       games: services.games,
@@ -78,15 +102,22 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final background = state != AppLifecycleState.resumed;
-    _controller?.setBackgrounded(background);
+    _controller?.setBackgrounded(state != AppLifecycleState.resumed);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _tilt.dispose();
     _controller?.dispose();
     super.dispose();
+  }
+
+  void _toggle3d() {
+    final settings = AppScope.of(context).settings;
+    final next = !settings.settings.board3d;
+    settings.update(settings.settings.copyWith(board3d: next));
+    next ? _tilt.animateTo(1, curve: Curves.easeOutBack) : _tilt.animateBack(0, curve: Curves.easeInOutCubic);
   }
 
   void _showResults(GameState finished) {
@@ -98,21 +129,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   Future<void> _openMenu() async {
     if (_leaving || c.state.isFinished) return;
     c.pause();
-    final action = await showGeneralDialog<_MenuAction>(
-      context: context,
-      barrierDismissible: true,
-      barrierLabel: 'Close menu',
-      barrierColor: Colors.black.withValues(alpha: 0.6),
-      transitionDuration: const Duration(milliseconds: 220),
-      pageBuilder: (_, _, _) => const _PauseMenu(),
-      transitionBuilder: (_, anim, _, child) => FadeTransition(
-        opacity: anim,
-        child: ScaleTransition(
-          scale: Tween(begin: 0.9, end: 1.0).animate(CurvedAnimation(parent: anim, curve: Curves.easeOutBack)),
-          child: child,
-        ),
-      ),
-    );
+    final action = await showGamePopup<_MenuAction>(context, builder: (_) => _PauseMenu(onToggle3d: _toggle3d));
     if (!mounted) return;
     switch (action) {
       case null:
@@ -122,7 +139,12 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
         await Navigator.of(context).push(HowToPlayScreen.route(rules: c.state.rules));
         if (mounted) c.resume();
       case _MenuAction.restart:
-        final ok = await _confirm('Restart game?', 'The current game will be lost.');
+        final ok = await confirmPopup(
+          context,
+          title: 'Restart?',
+          message: 'The current game will be lost.',
+          confirmLabel: 'Restart',
+        );
         if (!mounted) return;
         if (!ok) {
           c.resume();
@@ -139,35 +161,20 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     }
   }
 
-  Future<bool> _confirm(String title, String message) async {
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: Text(title, style: AppText.title(24)),
-        content: Text(message, style: const TextStyle(color: AppColors.textSecondary)),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Restart')),
-        ],
-      ),
-    );
-    return result ?? false;
-  }
-
   @override
   Widget build(BuildContext context) {
+    final services = AppScope.of(context);
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _openMenu();
       },
       child: Scaffold(
-        body: GameBackground(
+        body: SkyBackground(
           child: SafeArea(
             child: LayoutBuilder(
               builder: (context, box) {
-                const topBar = 56.0, status = 46.0, gap = 10.0;
+                const topBar = 60.0, status = 48.0, gap = 10.0;
                 final w = box.maxWidth, h = box.maxHeight;
                 final panel = (w * 0.19).clamp(64.0, 100.0);
                 final available = h - topBar - status - panel * 2 - gap * 5;
@@ -180,14 +187,17 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                         SizedBox(
                           height: topBar,
                           child: ListenableBuilder(
-                            listenable: AppScope.of(context).settings,
-                            builder: (_, _) => _TopBar(controller: c, onMenu: _openMenu),
+                            listenable: services.settings,
+                            builder: (_, _) => _TopBar(controller: c, onMenu: _openMenu, onToggle3d: _toggle3d),
                           ),
                         ),
                         const Spacer(),
                         _PanelRow(controller: c, width: rowWidth, height: panel, top: true),
                         const SizedBox(height: gap),
-                        LudoBoardView(controller: c, size: board),
+                        AnimatedBuilder(
+                          animation: _tilt,
+                          builder: (_, _) => LudoBoardView(controller: c, size: board, tilt: _tilt.value),
+                        ),
                         const SizedBox(height: gap),
                         _PanelRow(controller: c, width: rowWidth, height: panel, top: false),
                         const Spacer(),
@@ -199,7 +209,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                     ),
                     Positioned.fill(
                       child: Align(
-                        alignment: const Alignment(0, 0),
+                        alignment: const Alignment(0, -0.1),
                         child: ListenableBuilder(
                           listenable: c,
                           builder: (_, _) => EventToast(event: c.lastEvent),
@@ -224,34 +234,99 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
 }
 
 class _TopBar extends StatelessWidget {
-  const _TopBar({required this.controller, required this.onMenu});
+  const _TopBar({required this.controller, required this.onMenu, required this.onToggle3d});
   final GameController controller;
   final VoidCallback onMenu;
+  final VoidCallback onToggle3d;
 
   @override
   Widget build(BuildContext context) {
     final services = AppScope.of(context);
     final settings = services.settings.settings;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
       child: Row(
         children: [
           RoundIconButton(icon: Icons.pause_rounded, tooltip: 'Pause', onTap: onMenu),
+          const SizedBox(width: 8),
           Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(controller.state.mode.label, style: AppText.title(18)),
-                _ElapsedClock(controller: controller),
-              ],
+            child: Center(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [AppColors.purpleLight, AppColors.purple],
+                  ),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: Colors.white, width: 2.5),
+                  boxShadow: [
+                    BoxShadow(color: Colors.black.withValues(alpha: 0.18), blurRadius: 6, offset: const Offset(0, 3)),
+                  ],
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    OutlinedText(controller.state.mode.label, size: 17, stroke: AppColors.purpleEdge, depth: 1),
+                    _ElapsedClock(controller: controller),
+                  ],
+                ),
+              ),
             ),
           ),
+          const SizedBox(width: 8),
+          _ViewToggle(is3d: settings.board3d, onTap: onToggle3d),
+          const SizedBox(width: 8),
           RoundIconButton(
             icon: settings.soundEnabled ? Icons.volume_up_rounded : Icons.volume_off_rounded,
             tooltip: settings.soundEnabled ? 'Mute' : 'Unmute',
             onTap: () => services.settings.update(settings.copyWith(soundEnabled: !settings.soundEnabled)),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Orange "3D" / blue "2D" button that flips the board view.
+class _ViewToggle extends StatelessWidget {
+  const _ViewToggle({required this.is3d, required this.onTap});
+  final bool is3d;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = is3d ? GlossColor.orange : GlossColor.blue;
+    return Tooltip(
+      message: is3d ? 'Switch to 2D view' : 'Switch to 3D view',
+      child: Pressable(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 250),
+          width: 54,
+          height: 46,
+          padding: const EdgeInsets.only(bottom: 3),
+          decoration: BoxDecoration(
+            color: color.edge,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: Colors.white, width: 2.5),
+            boxShadow: [
+              BoxShadow(color: Colors.black.withValues(alpha: 0.2), blurRadius: 6, offset: const Offset(0, 3)),
+            ],
+          ),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(13),
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [color.light, color.base],
+              ),
+            ),
+            child: Center(child: OutlinedText(is3d ? '3D' : '2D', size: 19, stroke: color.edge, depth: 1)),
+          ),
+        ),
       ),
     );
   }
@@ -266,26 +341,38 @@ class _ElapsedClock extends StatefulWidget {
 }
 
 class _ElapsedClockState extends State<_ElapsedClock> {
-  late final Timer _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-    if (mounted) setState(() {});
-  });
+  Timer? _timer;
 
   @override
   void initState() {
     super.initState();
-    _timer;
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
   }
 
   @override
   void dispose() {
-    _timer.cancel();
+    _timer?.cancel();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => Text(
-    formatDuration(widget.controller.elapsedMs),
-    style: const TextStyle(color: AppColors.textSecondary, fontSize: 13, fontFeatures: [FontFeature.tabularFigures()]),
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      const Icon(Icons.timer_outlined, size: 12, color: Colors.white),
+      const SizedBox(width: 3),
+      Text(
+        formatDuration(widget.controller.elapsedMs),
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          fontFeatures: [FontFeature.tabularFigures()],
+        ),
+      ),
+    ],
   );
 }
 
@@ -300,28 +387,31 @@ class _PanelRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final left = top ? PlayerColor.red : PlayerColor.blue;
     final right = top ? PlayerColor.green : PlayerColor.yellow;
+    final settings = AppScope.of(context).settings.settings;
     return SizedBox(
       width: width,
       child: ListenableBuilder(
         listenable: controller,
         builder: (context, _) => Row(
           children: [
-            Expanded(child: _seat(left, mirrored: false)),
+            Expanded(child: _seat(left, settings.avatarIcon, settings.avatarColor, mirrored: false)),
             const SizedBox(width: 10),
-            Expanded(child: _seat(right, mirrored: true)),
+            Expanded(child: _seat(right, settings.avatarIcon, settings.avatarColor, mirrored: true)),
           ],
         ),
       ),
     );
   }
 
-  Widget _seat(PlayerColor color, {required bool mirrored}) {
+  Widget _seat(PlayerColor color, int avatarIcon, int avatarColor, {required bool mirrored}) {
     final s = controller.state;
     final index = s.indexOf(color);
     if (index < 0) return EmptySeat(height: height);
     final player = s.players[index];
     final active = !s.isFinished && s.currentIndex == index;
     final canRoll = active && controller.canRoll;
+    // Against the computer the owner's seat wears the profile avatar.
+    final useProfile = GameScreen.ownerIndex(s) == index;
     return GestureDetector(
       onTap: canRoll ? controller.rollDice : null,
       child: PlayerPanel(
@@ -331,6 +421,10 @@ class _PanelRow extends StatelessWidget {
         mirrored: mirrored,
         diceValue: controller.diceFace,
         rolling: active && controller.isRolling,
+        avatar: useProfile
+            ? PlayerAvatar.profile(iconIndex: avatarIcon, colorIndex: avatarColor, size: height * 0.66)
+            : null,
+        isYou: useProfile,
         onRoll: canRoll ? controller.rollDice : null,
       ),
     );
@@ -346,12 +440,10 @@ class _StatusBar extends StatelessWidget {
     final s = c.state;
     if (s.isFinished) return '${s.playerOf(s.rankings.first).name} wins!';
     final p = s.currentPlayer;
-    final you = p.name == 'You';
+    final you = p.name == 'You' || GameScreen.ownerIndex(s) == s.currentIndex;
     if (c.isRolling) return you ? 'Rolling…' : '${p.name} is rolling…';
     if (c.canRoll) return you ? 'Your turn — tap the dice' : '${p.name}, tap the dice';
-    if (c.awaitingHumanMove) {
-      return 'Tap a glowing token to move ${s.diceValue}';
-    }
+    if (c.awaitingHumanMove) return 'Tap a glowing token to move ${s.diceValue}';
     if (p.isComputer) return '${p.name} is playing…';
     return you ? 'Your move' : '${p.name}\'s move';
   }
@@ -378,28 +470,36 @@ class _StatusBar extends StatelessWidget {
               ),
               child: Container(
                 key: ValueKey(text),
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                padding: const EdgeInsets.fromLTRB(8, 6, 16, 6),
                 decoration: BoxDecoration(
-                  color: AppColors.surface.withValues(alpha: 0.85),
+                  color: Colors.white,
                   borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: color.base.withValues(alpha: 0.6)),
+                  border: Border.all(color: color.base, width: 2.5),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.skyPattern.withValues(alpha: 0.35),
+                      blurRadius: 8,
+                      offset: const Offset(0, 3),
+                    ),
+                  ],
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Container(
-                      width: 10,
-                      height: 10,
-                      decoration: BoxDecoration(color: color.base, shape: BoxShape.circle),
+                      width: 22,
+                      height: 22,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: RadialGradient(
+                          center: const Alignment(-0.3, -0.4),
+                          colors: [color.light, color.base, color.dark],
+                        ),
+                      ),
                     ),
                     const SizedBox(width: 8),
                     Flexible(
-                      child: Text(
-                        text,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
-                      ),
+                      child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.body(15)),
                     ),
                   ],
                 ),
@@ -413,83 +513,76 @@ class _StatusBar extends StatelessWidget {
 }
 
 class _PauseMenu extends StatelessWidget {
-  const _PauseMenu();
+  const _PauseMenu({required this.onToggle3d});
+  final VoidCallback onToggle3d;
 
   @override
   Widget build(BuildContext context) {
     final services = AppScope.of(context);
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 360),
-        child: Material(
-          type: MaterialType.transparency,
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: GameCard(
-              padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
-              child: ListenableBuilder(
-                listenable: services.settings,
-                builder: (context, _) {
-                  final s = services.settings.settings;
-                  return Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text('Paused', style: AppText.title(32)),
-                      const SizedBox(height: 20),
-                      GameButton(
-                        label: 'Resume',
-                        icon: Icons.play_arrow_rounded,
-                        onTap: () => Navigator.pop(context, _MenuAction.resume),
-                      ),
-                      const SizedBox(height: 12),
-                      GameButton(
-                        label: 'Restart',
-                        icon: Icons.restart_alt_rounded,
-                        style: GameButtonStyle.secondary,
-                        onTap: () => Navigator.pop(context, _MenuAction.restart),
-                      ),
-                      const SizedBox(height: 12),
-                      GameButton(
-                        label: 'How to Play',
-                        icon: Icons.menu_book_rounded,
-                        style: GameButtonStyle.ghost,
-                        onTap: () => Navigator.pop(context, _MenuAction.rules),
-                      ),
-                      const SizedBox(height: 12),
-                      GameButton(
-                        label: 'Save & Exit',
-                        icon: Icons.home_rounded,
-                        style: GameButtonStyle.ghost,
-                        onTap: () => Navigator.pop(context, _MenuAction.home),
-                      ),
-                      const SizedBox(height: 16),
-                      Wrap(
-                        alignment: WrapAlignment.center,
-                        spacing: 12,
-                        runSpacing: 8,
-                        children: [
-                          _ToggleChip(
-                            icon: s.soundEnabled ? Icons.volume_up_rounded : Icons.volume_off_rounded,
-                            label: 'Sound',
-                            value: s.soundEnabled,
-                            onTap: () => services.settings.update(s.copyWith(soundEnabled: !s.soundEnabled)),
-                          ),
-                          _ToggleChip(
-                            icon: s.vibrationEnabled ? Icons.vibration_rounded : Icons.mobile_off_rounded,
-                            label: 'Vibration',
-                            value: s.vibrationEnabled,
-                            onTap: () => services.settings.update(s.copyWith(vibrationEnabled: !s.vibrationEnabled)),
-                          ),
-                        ],
-                      ),
-                    ],
-                  );
-                },
+    return ListenableBuilder(
+      listenable: services.settings,
+      builder: (context, _) {
+        final s = services.settings.settings;
+        return GamePopup(
+          title: 'Game Paused',
+          onClose: () => Navigator.pop(context, _MenuAction.resume),
+          child: Column(
+            children: [
+              GameButton(
+                label: 'Resume',
+                icon: Icons.play_arrow_rounded,
+                height: 52,
+                onTap: () => Navigator.pop(context, _MenuAction.resume),
               ),
-            ),
+              const SizedBox(height: 10),
+              GameButton(
+                label: 'Restart',
+                icon: Icons.restart_alt_rounded,
+                color: GlossColor.orange,
+                height: 52,
+                onTap: () => Navigator.pop(context, _MenuAction.restart),
+              ),
+              const SizedBox(height: 10),
+              GameButton(
+                label: 'How to Play',
+                icon: Icons.menu_book_rounded,
+                color: GlossColor.blue,
+                height: 52,
+                onTap: () => Navigator.pop(context, _MenuAction.rules),
+              ),
+              const SizedBox(height: 10),
+              GameButton(
+                label: 'Save & Exit',
+                icon: Icons.home_rounded,
+                color: GlossColor.red,
+                height: 52,
+                onTap: () => Navigator.pop(context, _MenuAction.home),
+              ),
+              const SizedBox(height: 16),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 10,
+                runSpacing: 8,
+                children: [
+                  _ToggleChip(
+                    icon: s.soundEnabled ? Icons.volume_up_rounded : Icons.volume_off_rounded,
+                    label: 'Sound',
+                    value: s.soundEnabled,
+                    onTap: () => services.settings.update(s.copyWith(soundEnabled: !s.soundEnabled)),
+                  ),
+                  _ToggleChip(
+                    icon: s.vibrationEnabled ? Icons.vibration_rounded : Icons.mobile_off_rounded,
+                    label: 'Vibration',
+                    value: s.vibrationEnabled,
+                    onTap: () => services.settings.update(s.copyWith(vibrationEnabled: !s.vibrationEnabled)),
+                  ),
+                  _ToggleChip(icon: Icons.view_in_ar_rounded, label: '3D Board', value: s.board3d, onTap: onToggle3d),
+                ],
+              ),
+            ],
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
@@ -505,21 +598,24 @@ class _ToggleChip extends StatelessWidget {
   Widget build(BuildContext context) {
     return Pressable(
       onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        decoration: BoxDecoration(
-          color: value ? AppColors.gold.withValues(alpha: 0.18) : AppColors.surfaceHigh,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: value ? AppColors.gold : AppColors.outline),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 20, color: value ? AppColors.gold : AppColors.textSecondary),
-            const SizedBox(width: 6),
-            Text(label, style: TextStyle(color: value ? AppColors.textPrimary : AppColors.textSecondary)),
-          ],
+      child: Semantics(
+        toggled: value,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: value ? AppColors.success : Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: value ? GlossColor.green.edge : AppColors.starEmpty, width: 2),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 18, color: value ? Colors.white : AppColors.inkSoft),
+              const SizedBox(width: 6),
+              Text(label, style: AppText.body(14, color: value ? Colors.white : AppColors.inkSoft)),
+            ],
+          ),
         ),
       ),
     );
